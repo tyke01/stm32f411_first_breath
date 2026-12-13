@@ -16,6 +16,12 @@ constexpr int32_t kServoMaxUs = 2000;
 constexpr uint16_t kMpuAddr = 0x68 << 1;
 constexpr uint8_t kRegWhoAmI = 0x75;
 
+constexpr uint8_t kRegAccelZHigh = 0x3F;
+static uint8_t zBytes[2];
+static int16_t accelZ = 0;
+
+constexpr uint8_t kPwrMgmt1Addr = 0x6B;
+
 extern TIM_HandleTypeDef htim3;
 extern TIM_HandleTypeDef htim2;
 extern I2C_HandleTypeDef hi2c1;
@@ -37,6 +43,9 @@ static PeriodicTimer servoTimer(20); // 50Hz update rate for servo
 static Servo servo1(&htim2, TIM_CHANNEL_2, kServoMinUs, kServoMaxUs);
 
 void app_setup(void) {
+
+  uint8_t kPwrMgmt1Reset = 0x00;
+
   // Initialization code here
   blinkTimer.reset(HAL_GetTick());
   printTimer.reset(HAL_GetTick());
@@ -58,6 +67,9 @@ void app_setup(void) {
 
   HAL_I2C_Mem_Read(&hi2c1, kMpuAddr, kRegWhoAmI, I2C_MEMADD_SIZE_8BIT, &whoAmI,
                    1, 100);
+
+  HAL_I2C_Mem_Write(&hi2c1, kMpuAddr, kPwrMgmt1Addr, I2C_MEMADD_SIZE_8BIT,
+                    (uint8_t *)&kPwrMgmt1Reset, 1, 100);
 }
 
 void app_loop(void) {
@@ -75,9 +87,12 @@ void app_loop(void) {
   }
 
   if (printTimer.expired(now)) {
+    HAL_I2C_Mem_Read(&hi2c1, kMpuAddr, kRegAccelZHigh, I2C_MEMADD_SIZE_8BIT,
+                     zBytes, 2, 10);
+    accelZ = static_cast<int16_t>(zBytes[0] * 256 + zBytes[1]);
     int len = std::snprintf((char *)txBuf, sizeof(txBuf),
-                            "tick: %lu ready: %d who: 0x%02X\r\n", now,
-                            (int)readyStatus, (unsigned)whoAmI);
+                            "tick: %lu ready: %d who: 0x%02X az: %d \r\n", now,
+                            (int)readyStatus, (unsigned)whoAmI, accelZ);
     txStatus = CDC_Transmit_FS(txBuf, len);
   }
 
