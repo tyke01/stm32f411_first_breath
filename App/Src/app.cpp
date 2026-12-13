@@ -7,18 +7,23 @@
 #include <cstdint>
 #include <cstdio>
 
-constexpr int32_t kPwmMax = 1000;
+constexpr int32_t kPwmMax = 1000; // TIM3 ARR (999) + 1, set in CubeMX
 constexpr int32_t kPwmMin = 0;
 constexpr int32_t kPwmStep = 10;
 constexpr int32_t kServoStepUs = 10;
 constexpr int32_t kServoMinUs = 1000;
-constexpr int32_t kServoMaxUs = 2000; // TIM3 ARR (999) + 1, set in CubeMX
+constexpr int32_t kServoMaxUs = 2000;
+constexpr uint16_t kMpuAddr = 0x68 << 1;
+constexpr uint8_t kRegWhoAmI = 0x75;
 
 extern TIM_HandleTypeDef htim3;
 extern TIM_HandleTypeDef htim2;
+extern I2C_HandleTypeDef hi2c1;
 
 static uint8_t txBuf[64];
 static volatile uint8_t txStatus;
+static uint8_t whoAmI = 0;
+static HAL_StatusTypeDef readyStatus = HAL_OK;
 
 static Bouncer brightnessBouncer(kPwmMin, kPwmMax, kPwmStep);
 static Bouncer sweepBouncer(kServoMinUs, kServoMaxUs, kServoStepUs);
@@ -48,6 +53,11 @@ void app_setup(void) {
   if (!servo1.start()) {
     Error_Handler();
   }
+
+  readyStatus = HAL_I2C_IsDeviceReady(&hi2c1, kMpuAddr, 3, 100);
+
+  HAL_I2C_Mem_Read(&hi2c1, kMpuAddr, kRegWhoAmI, I2C_MEMADD_SIZE_8BIT, &whoAmI,
+                   1, 100);
 }
 
 void app_loop(void) {
@@ -65,7 +75,9 @@ void app_loop(void) {
   }
 
   if (printTimer.expired(now)) {
-    int len = std::snprintf((char *)txBuf, sizeof(txBuf), "tick: %lu\r\n", now);
+    int len = std::snprintf((char *)txBuf, sizeof(txBuf),
+                            "tick: %lu ready: %d who: 0x%02X\r\n", now,
+                            (int)readyStatus, (unsigned)whoAmI);
     txStatus = CDC_Transmit_FS(txBuf, len);
   }
 
