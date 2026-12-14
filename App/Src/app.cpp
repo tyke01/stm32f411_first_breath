@@ -16,8 +16,8 @@ constexpr int32_t kServoMaxUs = 2000;
 constexpr uint16_t kMpuAddr = 0x68 << 1;
 constexpr uint8_t kRegWhoAmI = 0x75;
 
-constexpr uint8_t kRegAccelZHigh = 0x3B;
-static uint8_t zBytes[6];
+constexpr uint8_t kRegAccelXHigh = 0x3B;
+static uint8_t accelBytes[6];
 static int16_t accelZ = 0;
 static int16_t accelY = 0;
 static int16_t accelX = 0;
@@ -89,12 +89,12 @@ void app_loop(void) {
   }
 
   if (printTimer.expired(now)) {
-    HAL_I2C_Mem_Read(&hi2c1, kMpuAddr, kRegAccelZHigh, I2C_MEMADD_SIZE_8BIT,
-                     zBytes, 6, 10);
+    HAL_I2C_Mem_Read(&hi2c1, kMpuAddr, kRegAccelXHigh, I2C_MEMADD_SIZE_8BIT,
+                     accelBytes, 6, 10);
 
-    accelX = static_cast<int16_t>(zBytes[0] * 256 + zBytes[1]);
-    accelY = static_cast<int16_t>(zBytes[2] * 256 + zBytes[3]);
-    accelZ = static_cast<int16_t>(zBytes[4] * 256 + zBytes[5]);
+    accelX = static_cast<int16_t>(accelBytes[0] * 256 + accelBytes[1]);
+    accelY = static_cast<int16_t>(accelBytes[2] * 256 + accelBytes[3]);
+    accelZ = static_cast<int16_t>(accelBytes[4] * 256 + accelBytes[5]);
 
     int len = std::snprintf(
         (char *)txBuf, sizeof(txBuf),
