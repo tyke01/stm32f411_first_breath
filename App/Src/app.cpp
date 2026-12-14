@@ -33,6 +33,12 @@ constexpr uint8_t kPwrMgmt1Addr = 0x6B;
 constexpr uint8_t kRegGyroConfig = 0x1B;
 constexpr uint8_t kRegAccelConfig = 0x1C;
 
+constexpr int kCalibrationSamples = 200;
+
+static int32_t gyroBiasX = 0;
+static int32_t gyroBiasY = 0;
+static int32_t gyroBiasZ = 0;
+
 extern TIM_HandleTypeDef htim3;
 extern TIM_HandleTypeDef htim2;
 extern I2C_HandleTypeDef hi2c1;
@@ -92,6 +98,24 @@ void app_setup(void) {
   // set accel range to 8g
   HAL_I2C_Mem_Write(&hi2c1, kMpuAddr, kRegAccelConfig, I2C_MEMADD_SIZE_8BIT,
                     (uint8_t *)&accelRange, 1, 100);
+
+  // bias calibration
+  int32_t totalX = 0;
+  int32_t totalY = 0;
+  int32_t totalZ = 0;
+
+  for (int i = 0; i < kCalibrationSamples; ++i) {
+    HAL_I2C_Mem_Read(&hi2c1, kMpuAddr, kRegGyroXHigh, I2C_MEMADD_SIZE_8BIT,
+                     gyroBytes, 6, 10);
+    totalX += static_cast<int16_t>(gyroBytes[0] * 256 + gyroBytes[1]);
+    totalY += static_cast<int16_t>(gyroBytes[2] * 256 + gyroBytes[3]);
+    totalZ += static_cast<int16_t>(gyroBytes[4] * 256 + gyroBytes[5]);
+    HAL_Delay(2);
+  }
+
+  gyroBiasX = static_cast<int32_t>(totalX / kCalibrationSamples);
+  gyroBiasY = static_cast<int32_t>(totalY / kCalibrationSamples);
+  gyroBiasZ = static_cast<int32_t>(totalZ / kCalibrationSamples);
 }
 
 void app_loop(void) {
@@ -123,11 +147,16 @@ void app_loop(void) {
     gyroY = static_cast<int16_t>(gyroBytes[2] * 256 + gyroBytes[3]);
     gyroZ = static_cast<int16_t>(gyroBytes[4] * 256 + gyroBytes[5]);
 
-    int len = std::snprintf((char *)txBuf, sizeof(txBuf),
-                            "tick: %lu ready: %d who: 0x%02X ax: %d ay: %d az: "
-                            "%d gx: %d gy: %d gz: %d \r\n",
-                            now, (int)readyStatus, (unsigned)whoAmI, accelX,
-                            accelY, accelZ, gyroX, gyroY, gyroZ);
+    gyroX = gyroX - gyroBiasX;
+    gyroY = gyroY - gyroBiasY;
+    gyroZ = gyroZ - gyroBiasZ;
+
+    int len = std::snprintf(
+        (char *)txBuf, sizeof(txBuf),
+        "tick: %lu ready: %d who: 0x%02X ax: %d ay: %d az: "
+        "%d gx: %d gy: %d gz: %d bx: %ld by: %ld bz: %ld \r\n",
+        now, (int)readyStatus, (unsigned)whoAmI, accelX, accelY, accelZ, gyroX,
+        gyroY, gyroZ, gyroBiasX, gyroBiasY, gyroBiasZ);
     txStatus = CDC_Transmit_FS(txBuf, len);
   }
 
