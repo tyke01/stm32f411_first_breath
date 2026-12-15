@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <cstdio>
 
-
 constexpr int32_t kPwmMax = 1000; // TIM3 ARR (999) + 1, set in CubeMX
 constexpr int32_t kPwmMin = 0;
 constexpr int32_t kPwmStep = 10;
@@ -18,13 +17,13 @@ constexpr int32_t kServoMinUs = 1000;
 constexpr int32_t kServoMaxUs = 2000;
 constexpr uint16_t kMpuAddr = 0x68 << 1;
 
-constexpr uint8_t kRegAccelXHigh = 0x3B;
-
-constexpr uint8_t kRegGyroXHigh = 0x43;
-
 extern TIM_HandleTypeDef htim3;
 extern TIM_HandleTypeDef htim2;
 extern I2C_HandleTypeDef hi2c1;
+
+constexpr int kMaxReadFailures = 3;
+static int readFailures = 0;
+static uint32_t recoveries = 0;
 
 static uint8_t txBuf[128];
 static volatile uint8_t txStatus;
@@ -90,13 +89,24 @@ void app_loop(void) {
 
   if (printTimer.expired(now)) {
     const bool readOk = imu.read();
+    if (readOk) {
+      readFailures = 0;
+    } else {
+      ++readFailures;
+      if (readFailures >= kMaxReadFailures) {
+        i2cBusRecover(&hi2c1, GPIOB, GPIO_PIN_6, GPIO_PIN_7);
+        imuOk = imu.begin();
+        readFailures = 0;
+        ++recoveries;
+      }
+    }
 
-    int len = std::snprintf((char *)txBuf, sizeof(txBuf),
-                            "tick: %lu ok: %d ax: %d ay: %d az: "
-                            "%d gx: %d gy: %d gz: %d bx: %d by: %d bz: %d \r\n",
-                            now, readOk, imu.ax(), imu.ay(), imu.az(), imu.gx(),
-                            imu.gy(), imu.gz(), imu.gyroBiasX(),
-                            imu.gyroBiasY(), imu.gyroBiasZ());
+    int len = std::snprintf(
+        (char *)txBuf, sizeof(txBuf),
+        "tick: %lu ok: %d ax: %d ay: %d az: "
+        "%d gx: %d gy: %d gz: %d bx: %d by: %d bz: %d rec: %lu \r\n",
+        now, readOk, imu.ax(), imu.ay(), imu.az(), imu.gx(), imu.gy(), imu.gz(),
+        imu.gyroBiasX(), imu.gyroBiasY(), imu.gyroBiasZ(), recoveries);
     txStatus = CDC_Transmit_FS(txBuf, len);
   }
 }
