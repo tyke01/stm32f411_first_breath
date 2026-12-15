@@ -1,5 +1,6 @@
 #include "app.h"
 #include "bouncer.hpp"
+#include "i2c_recovery.hpp"
 #include "main.h"
 #include "mpu6050.hpp"
 #include "periodic_timer.hpp"
@@ -7,6 +8,7 @@
 #include "usbd_cdc_if.h"
 #include <cstdint>
 #include <cstdio>
+
 
 constexpr int32_t kPwmMax = 1000; // TIM3 ARR (999) + 1, set in CubeMX
 constexpr int32_t kPwmMin = 0;
@@ -59,6 +61,7 @@ void app_setup(void) {
   if (!servo1.start()) {
     Error_Handler();
   }
+  i2cBusRecover(&hi2c1, GPIOB, GPIO_PIN_6, GPIO_PIN_7);
   imuOk = imu.begin();
   HAL_Delay(1000);
   if (imuOk) {
