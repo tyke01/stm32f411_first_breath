@@ -17,16 +17,8 @@ constexpr int32_t kServoMaxUs = 2000;
 constexpr uint16_t kMpuAddr = 0x68 << 1;
 
 constexpr uint8_t kRegAccelXHigh = 0x3B;
-static uint8_t accelBytes[6];
-static int16_t accelZ = 0;
-static int16_t accelY = 0;
-static int16_t accelX = 0;
 
 constexpr uint8_t kRegGyroXHigh = 0x43;
-static uint8_t gyroBytes[6];
-static int16_t gyroZ = 0;
-static int16_t gyroY = 0;
-static int16_t gyroX = 0;
 
 extern TIM_HandleTypeDef htim3;
 extern TIM_HandleTypeDef htim2;
@@ -68,6 +60,7 @@ void app_setup(void) {
     Error_Handler();
   }
   imuOk = imu.begin();
+  HAL_Delay(1000);
   if (imuOk) {
     imu.calibrateGyro();
   }
@@ -93,30 +86,14 @@ void app_loop(void) {
   }
 
   if (printTimer.expired(now)) {
-    HAL_I2C_Mem_Read(&hi2c1, kMpuAddr, kRegAccelXHigh, I2C_MEMADD_SIZE_8BIT,
-                     accelBytes, 6, 10);
+    const bool readOk = imu.read();
 
-    HAL_I2C_Mem_Read(&hi2c1, kMpuAddr, kRegGyroXHigh, I2C_MEMADD_SIZE_8BIT,
-                     gyroBytes, 6, 10);
-
-    accelX = static_cast<int16_t>(accelBytes[0] * 256 + accelBytes[1]);
-    accelY = static_cast<int16_t>(accelBytes[2] * 256 + accelBytes[3]);
-    accelZ = static_cast<int16_t>(accelBytes[4] * 256 + accelBytes[5]);
-
-    gyroX = static_cast<int16_t>(gyroBytes[0] * 256 + gyroBytes[1]);
-    gyroY = static_cast<int16_t>(gyroBytes[2] * 256 + gyroBytes[3]);
-    gyroZ = static_cast<int16_t>(gyroBytes[4] * 256 + gyroBytes[5]);
-
-    gyroX = gyroX - imu.gyroBiasX();
-    gyroY = gyroY - imu.gyroBiasY();
-    gyroZ = gyroZ - imu.gyroBiasZ();
-
-    int len =
-        std::snprintf((char *)txBuf, sizeof(txBuf),
-                      "tick: %lu ready: %d ax: %d ay: %d az: "
-                      "%d gx: %d gy: %d gz: %d bx: %d by: %d bz: %d \r\n",
-                      now, imuOk, accelX, accelY, accelZ, gyroX, gyroY, gyroZ,
-                      imu.gyroBiasX(), imu.gyroBiasY(), imu.gyroBiasZ());
+    int len = std::snprintf((char *)txBuf, sizeof(txBuf),
+                            "tick: %lu ok: %d ax: %d ay: %d az: "
+                            "%d gx: %d gy: %d gz: %d bx: %d by: %d bz: %d \r\n",
+                            now, readOk, imu.ax(), imu.ay(), imu.az(), imu.gx(),
+                            imu.gy(), imu.gz(), imu.gyroBiasX(),
+                            imu.gyroBiasY(), imu.gyroBiasZ());
     txStatus = CDC_Transmit_FS(txBuf, len);
   }
 }

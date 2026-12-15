@@ -35,9 +35,12 @@ public:
     for (int i = 0; i < kCalibrationSamples; ++i) {
       HAL_I2C_Mem_Read(i2cHandle_, deviceAddress_, kRegGyroXHigh,
                        I2C_MEMADD_SIZE_8BIT, gyroBytes, 6, 10);
-      totalX += static_cast<int16_t>(gyroBytes[0] * 256 + gyroBytes[1]);
-      totalY += static_cast<int16_t>(gyroBytes[2] * 256 + gyroBytes[3]);
-      totalZ += static_cast<int16_t>(gyroBytes[4] * 256 + gyroBytes[5]);
+      // totalX += static_cast<int16_t>(gyroBytes[0] * 256 + gyroBytes[1]);
+      totalX += toInt16(gyroBytes[0], gyroBytes[1]);
+      // totalY += static_cast<int16_t>(gyroBytes[2] * 256 + gyroBytes[3]);
+      totalY += toInt16(gyroBytes[2], gyroBytes[3]);
+      // totalZ += static_cast<int16_t>(gyroBytes[4] * 256 + gyroBytes[5]);
+      totalZ += toInt16(gyroBytes[4], gyroBytes[5]);
       HAL_Delay(2);
     }
 
@@ -46,11 +49,41 @@ public:
     gyroBiasZ_ = static_cast<int16_t>(totalZ / kCalibrationSamples);
   }
 
-  void read() {}
+  bool read() {
+    if (HAL_I2C_Mem_Read(i2cHandle_, deviceAddress_, kRegAccelXHigh,
+                         I2C_MEMADD_SIZE_8BIT, accelBytes, 6, 10) != HAL_OK) {
+      return false;
+    }
+    if (HAL_I2C_Mem_Read(i2cHandle_, deviceAddress_, kRegGyroXHigh,
+                         I2C_MEMADD_SIZE_8BIT, gyroBytes, 6, 10) != HAL_OK) {
+      return false;
+    }
+
+    accelX_ = toInt16(accelBytes[0], accelBytes[1]);
+    accelY_ = toInt16(accelBytes[2], accelBytes[3]);
+    accelZ_ = toInt16(accelBytes[4], accelBytes[5]);
+    gyroX_ = toInt16(gyroBytes[0], gyroBytes[1]);
+    gyroY_ = toInt16(gyroBytes[2], gyroBytes[3]);
+    gyroZ_ = toInt16(gyroBytes[4], gyroBytes[5]);
+
+    gyroX_ -= gyroBiasX_;
+    gyroY_ -= gyroBiasY_;
+    gyroZ_ -= gyroBiasZ_;
+
+    return true;
+  }
 
   int16_t gyroBiasX() const { return gyroBiasX_; }
   int16_t gyroBiasY() const { return gyroBiasY_; }
   int16_t gyroBiasZ() const { return gyroBiasZ_; }
+
+  int16_t ax() const { return accelX_; }
+  int16_t ay() const { return accelY_; }
+  int16_t az() const { return accelZ_; }
+
+  int16_t gx() const { return gyroX_; }
+  int16_t gy() const { return gyroY_; }
+  int16_t gz() const { return gyroZ_; }
 
 private:
   I2C_HandleTypeDef *i2cHandle_;
@@ -84,6 +117,9 @@ private:
   bool writeRegister(uint8_t reg, uint8_t value) {
     return HAL_I2C_Mem_Write(i2cHandle_, deviceAddress_, reg,
                              I2C_MEMADD_SIZE_8BIT, &value, 1, 100) == HAL_OK;
+  }
+  int16_t toInt16(uint8_t high, uint8_t low) {
+    return static_cast<int16_t>(high * 256 + low);
   }
 };
 
