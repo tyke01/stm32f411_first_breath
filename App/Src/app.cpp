@@ -50,6 +50,8 @@ static bool imuOk = false;
 static bool sdV2 = false;
 static bool sdReady = false;
 static bool sdOcrOk = false;
+static uint8_t sdBlock[512];
+static bool blockOk = false;
 
 void app_setup(void) {
   // Initialization code here
@@ -74,10 +76,14 @@ void app_setup(void) {
   if (imuOk) {
     imu.calibrateGyro();
   }
+  sdReady = sd.initialise();
+
+  if (sdReady) {
+    blockOk = sd.readBlock(0, sdBlock);
+  }
 
   sdIdle = sd.goIdle();
   sdV2 = sd.checkVoltage();
-  sdReady = sd.initialise();
   sdOcrOk = sd.readOcr();
 }
 
@@ -122,12 +128,15 @@ void app_loop(void) {
       len += std::snprintf(
           (char *)txBuf + len, sizeof(txBuf) - len,
           "sd: 0x%02X tries: %d v2: %d rdy: %d a41: 0x%02X "
-          "n: %d c58: 0x%02X ocr: %02X %02X %02X %02X hc: %d\r\n",
+          "n: %d c58: 0x%02X ocr: %02X %02X %02X %02X hc: %d blk: %d r1: "
+          "0x%02X tok: 0x%02X sig: %02X %02X type: %02X\r\n",
           (unsigned)sdIdle, sd.attempts(), sdV2, sdReady,
           (unsigned)sd.acmd41R1(), sd.acmd41Tries(), (unsigned)sd.cmd58R1(),
           (unsigned)sd.ocr(0), (unsigned)sd.ocr(1), (unsigned)sd.ocr(2),
-          (unsigned)sd.ocr(3), sd.highCapacity());
+          (unsigned)sd.ocr(3), sd.highCapacity(), blockOk, sd.readR1(),
+          sd.readToken(), (unsigned)sdBlock[510], (unsigned)sdBlock[511],
+          (unsigned)sdBlock[450]);
+      txStatus = CDC_Transmit_FS(txBuf, len);
     }
-    txStatus = CDC_Transmit_FS(txBuf, len);
   }
 }

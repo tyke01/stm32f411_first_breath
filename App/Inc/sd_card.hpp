@@ -88,6 +88,39 @@ public:
   uint8_t acmd41R1() const { return acmd41R1_; }
   int acmd41Tries() const { return acmd41Tries_; }
 
+  bool readBlock(uint32_t block, uint8_t *buf) {
+    select();
+    readR1_ = sendCommand(17, block, 0x01);
+    if (readR1_ != 0x00) {
+      deselect();
+      return false;
+    }
+
+    const uint32_t start = HAL_GetTick();
+    do {
+      readToken_ = transfer(0xFF);
+      if (HAL_GetTick() - start > 200) {
+        deselect();
+        return false;
+      }
+    } while (readToken_ == 0xFF);
+
+    if (readToken_ != 0xFE) {
+      deselect();
+      return false;
+    }
+
+    for (int i = 0; i < 512; ++i) {
+      buf[i] = transfer(0xFF);
+    }
+    transfer(0xFF); // CRC byte 1, ignored
+    transfer(0xFF); // CRC byte 2, ignored
+    deselect();
+    return true;
+  }
+  uint8_t readR1() const { return readR1_; }
+  uint8_t readToken() const { return readToken_; }
+
 private:
   SPI_HandleTypeDef *hspi_;
   GPIO_TypeDef *csPort_;
@@ -133,6 +166,8 @@ private:
   uint8_t cmd58R1_ = 0xFF;
   uint8_t ocr_[4] = {};
   bool highCapacity_ = false;
+  uint8_t readR1_ = 0xFF;
+  uint8_t readToken_ = 0xFF;
 };
 
 #endif /* SD_CARD_HPP */
