@@ -49,6 +49,45 @@ public:
   uint8_t cmd8R1() const { return cmd8R1_; }
   uint8_t r7(int i) const { return r7_[i]; }
 
+  bool initialise() {
+    const uint32_t start = HAL_GetTick();
+    acmd41Tries_ = 0;
+    while (HAL_GetTick() - start < 1000) {
+      ++acmd41Tries_;
+
+      select();
+      sendCommand(55, 0, 0x01);
+      deselect();
+
+      select();
+      acmd41R1_ = sendCommand(41, 0x40000000, 0x01);
+      deselect();
+
+      if (acmd41R1_ == 0x00) {
+        return true;
+      }
+      HAL_Delay(1);
+    }
+    return false;
+  }
+
+  bool readOcr() {
+    select();
+    cmd58R1_ = sendCommand(58, 0, 0x01);
+    for (int i = 0; i < 4; ++i) {
+      ocr_[i] = transfer(0xFF);
+    }
+    deselect();
+    highCapacity_ = (ocr_[0] & 0x40) != 0;
+    return cmd58R1_ == 0x00;
+  }
+
+  bool highCapacity() const { return highCapacity_; }
+  uint8_t cmd58R1() const { return cmd58R1_; }
+  uint8_t ocr(int i) const { return ocr_[i]; }
+  uint8_t acmd41R1() const { return acmd41R1_; }
+  int acmd41Tries() const { return acmd41Tries_; }
+
 private:
   SPI_HandleTypeDef *hspi_;
   GPIO_TypeDef *csPort_;
@@ -89,6 +128,11 @@ private:
   int attempts_ = 0;
   uint8_t cmd8R1_ = 0xFF;
   uint8_t r7_[4] = {};
+  uint8_t acmd41R1_ = 0xFF;
+  int acmd41Tries_ = 0;
+  uint8_t cmd58R1_ = 0xFF;
+  uint8_t ocr_[4] = {};
+  bool highCapacity_ = false;
 };
 
 #endif /* SD_CARD_HPP */

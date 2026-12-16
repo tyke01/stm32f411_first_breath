@@ -48,6 +48,8 @@ static MPU6050 imu(&hi2c1, kMpuAddr);
 
 static bool imuOk = false;
 static bool sdV2 = false;
+static bool sdReady = false;
+static bool sdOcrOk = false;
 
 void app_setup(void) {
   // Initialization code here
@@ -75,6 +77,8 @@ void app_setup(void) {
 
   sdIdle = sd.goIdle();
   sdV2 = sd.checkVoltage();
+  sdReady = sd.initialise();
+  sdOcrOk = sd.readOcr();
 }
 
 void app_loop(void) {
@@ -110,15 +114,20 @@ void app_loop(void) {
       }
     }
 
-    int len = std::snprintf(
-        (char *)txBuf, sizeof(txBuf),
-        "tick: %lu ok: %d ax: %d ay: %d az: "
-        "%d gx: %d gy: %d gz: %d bx: %d by: %d bz: %d rec: %lu sd: 0x%02X "
-        "first: 0x%02X tries: %d  v2: %d cmd8: 0x%02X echo: %02X %02X \r\n",
-        now, readOk, imu.ax(), imu.ay(), imu.az(), imu.gx(), imu.gy(), imu.gz(),
-        imu.gyroBiasX(), imu.gyroBiasY(), imu.gyroBiasZ(), recoveries,
-        (unsigned)sdIdle, (unsigned)sd.firstReply(), sd.attempts(), sdV2,
-        sd.cmd8R1(), sd.r7(2), sd.r7(3));
+    int len =
+        std::snprintf((char *)txBuf, sizeof(txBuf),
+                      "tick: %lu ok: %d rec: %lu\r\n", now, readOk, recoveries);
+
+    if (len > 0 && len < (int)sizeof(txBuf)) {
+      len += std::snprintf(
+          (char *)txBuf + len, sizeof(txBuf) - len,
+          "sd: 0x%02X tries: %d v2: %d rdy: %d a41: 0x%02X "
+          "n: %d c58: 0x%02X ocr: %02X %02X %02X %02X hc: %d\r\n",
+          (unsigned)sdIdle, sd.attempts(), sdV2, sdReady,
+          (unsigned)sd.acmd41R1(), sd.acmd41Tries(), (unsigned)sd.cmd58R1(),
+          (unsigned)sd.ocr(0), (unsigned)sd.ocr(1), (unsigned)sd.ocr(2),
+          (unsigned)sd.ocr(3), sd.highCapacity());
+    }
     txStatus = CDC_Transmit_FS(txBuf, len);
   }
 }
