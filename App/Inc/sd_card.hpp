@@ -1,0 +1,79 @@
+#ifndef SD_CARD_HPP
+#define SD_CARD_HPP
+
+#include "main.h"
+#include <cstdint>
+
+class SdCard {
+public:
+  SdCard(SPI_HandleTypeDef *hspi, GPIO_TypeDef *csPort, uint16_t csPin)
+      : hspi_(hspi), csPort_(csPort), csPin_(csPin) {}
+
+  uint8_t goIdle() {
+    deselect();
+    for (int i = 0; i < 10; ++i) {
+      transfer(0xFF);
+    }
+
+    uint8_t r1 = 0xFF;
+    for (int attempt = 1; attempt <= 20; ++attempt) {
+      select();
+      r1 = sendCommand(0, 0, 0x95);
+      deselect();
+
+      if (attempt == 1) {
+        firstReply_ = r1;
+      }
+      attempts_ = attempt;
+
+      if (r1 == 0x01) {
+        break;
+      }
+    }
+    return r1;
+  }
+  uint8_t firstReply() const { return firstReply_; }
+
+  int attempts() const { return attempts_; }
+
+private:
+  SPI_HandleTypeDef *hspi_;
+  GPIO_TypeDef *csPort_;
+  uint16_t csPin_;
+
+  // helpers below
+  uint8_t transfer(uint8_t out) {
+    uint8_t in = 0xFF;
+    HAL_SPI_TransmitReceive(hspi_, &out, &in, 1, 10);
+    return in;
+  }
+
+  void select() { HAL_GPIO_WritePin(csPort_, csPin_, GPIO_PIN_RESET); }
+
+  void deselect() {
+    HAL_GPIO_WritePin(csPort_, csPin_, GPIO_PIN_SET);
+    transfer(0xFF);
+  }
+
+  uint8_t sendCommand(uint8_t cmd, uint32_t arg, uint8_t crc) {
+    transfer(0x40 | cmd);
+    transfer(arg >> 24);
+    transfer(arg >> 16);
+    transfer(arg >> 8);
+    transfer(arg);
+    transfer(crc);
+
+    uint8_t r1 = 0xFF;
+    for (int i = 0; i < 10; ++i) {
+      r1 = transfer(0xFF);
+      if ((r1 & 0x80) == 0) {
+        break;
+      }
+    }
+    return r1;
+  }
+  uint8_t firstReply_ = 0xFF;
+  int attempts_ = 0;
+};
+
+#endif /* SD_CARD_HPP */

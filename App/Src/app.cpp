@@ -4,6 +4,7 @@
 #include "main.h"
 #include "mpu6050.hpp"
 #include "periodic_timer.hpp"
+#include "sd_card.hpp"
 #include "servo.hpp"
 #include "usbd_cdc_if.h"
 #include <cstdint>
@@ -20,6 +21,7 @@ constexpr uint16_t kMpuAddr = 0x68 << 1;
 extern TIM_HandleTypeDef htim3;
 extern TIM_HandleTypeDef htim2;
 extern I2C_HandleTypeDef hi2c1;
+extern SPI_HandleTypeDef hspi2;
 
 constexpr int kMaxReadFailures = 3;
 static int readFailures = 0;
@@ -36,6 +38,9 @@ static PeriodicTimer printTimer(200);
 static PeriodicTimer fadeTimer(10);
 
 static PeriodicTimer servoTimer(20); // 50Hz update rate for servo
+
+static SdCard sd(&hspi2, SD_CS_GPIO_Port, SD_CS_Pin);
+static uint8_t sdIdle = 0;
 
 static Servo servo1(&htim2, TIM_CHANNEL_2, kServoMinUs, kServoMaxUs);
 
@@ -66,6 +71,8 @@ void app_setup(void) {
   if (imuOk) {
     imu.calibrateGyro();
   }
+
+  sdIdle = sd.goIdle();
 }
 
 void app_loop(void) {
@@ -104,9 +111,11 @@ void app_loop(void) {
     int len = std::snprintf(
         (char *)txBuf, sizeof(txBuf),
         "tick: %lu ok: %d ax: %d ay: %d az: "
-        "%d gx: %d gy: %d gz: %d bx: %d by: %d bz: %d rec: %lu \r\n",
+        "%d gx: %d gy: %d gz: %d bx: %d by: %d bz: %d rec: %lu sd: 0x%02X "
+        "first: 0x%02X tries: %d \r\n",
         now, readOk, imu.ax(), imu.ay(), imu.az(), imu.gx(), imu.gy(), imu.gz(),
-        imu.gyroBiasX(), imu.gyroBiasY(), imu.gyroBiasZ(), recoveries);
+        imu.gyroBiasX(), imu.gyroBiasY(), imu.gyroBiasZ(), recoveries,
+        (unsigned)sdIdle, (unsigned)sd.firstReply(), sd.attempts());
     txStatus = CDC_Transmit_FS(txBuf, len);
   }
 }
