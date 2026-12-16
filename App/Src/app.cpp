@@ -27,7 +27,7 @@ constexpr int kMaxReadFailures = 3;
 static int readFailures = 0;
 static uint32_t recoveries = 0;
 
-static uint8_t txBuf[128];
+static uint8_t txBuf[256];
 static volatile uint8_t txStatus;
 
 static Bouncer brightnessBouncer(kPwmMin, kPwmMax, kPwmStep);
@@ -47,6 +47,7 @@ static Servo servo1(&htim2, TIM_CHANNEL_2, kServoMinUs, kServoMaxUs);
 static MPU6050 imu(&hi2c1, kMpuAddr);
 
 static bool imuOk = false;
+static bool sdV2 = false;
 
 void app_setup(void) {
   // Initialization code here
@@ -73,6 +74,7 @@ void app_setup(void) {
   }
 
   sdIdle = sd.goIdle();
+  sdV2 = sd.checkVoltage();
 }
 
 void app_loop(void) {
@@ -112,10 +114,11 @@ void app_loop(void) {
         (char *)txBuf, sizeof(txBuf),
         "tick: %lu ok: %d ax: %d ay: %d az: "
         "%d gx: %d gy: %d gz: %d bx: %d by: %d bz: %d rec: %lu sd: 0x%02X "
-        "first: 0x%02X tries: %d \r\n",
+        "first: 0x%02X tries: %d  v2: %d cmd8: 0x%02X echo: %02X %02X \r\n",
         now, readOk, imu.ax(), imu.ay(), imu.az(), imu.gx(), imu.gy(), imu.gz(),
         imu.gyroBiasX(), imu.gyroBiasY(), imu.gyroBiasZ(), recoveries,
-        (unsigned)sdIdle, (unsigned)sd.firstReply(), sd.attempts());
+        (unsigned)sdIdle, (unsigned)sd.firstReply(), sd.attempts(), sdV2,
+        sd.cmd8R1(), sd.r7(2), sd.r7(3));
     txStatus = CDC_Transmit_FS(txBuf, len);
   }
 }

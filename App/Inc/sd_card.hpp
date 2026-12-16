@@ -29,12 +29,25 @@ public:
       if (r1 == 0x01) {
         break;
       }
+      HAL_Delay(1);
     }
     return r1;
   }
   uint8_t firstReply() const { return firstReply_; }
 
   int attempts() const { return attempts_; }
+  bool checkVoltage() {
+    select();
+    cmd8R1_ = sendCommand(8, 0x000001AA, 0x87);
+    for (int i = 0; i < 4; ++i) {
+      r7_[i] = transfer(0xFF);
+    }
+    deselect();
+    return cmd8R1_ == 0x01 && r7_[2] == 0x01 && r7_[3] == 0xAA;
+  }
+
+  uint8_t cmd8R1() const { return cmd8R1_; }
+  uint8_t r7(int i) const { return r7_[i]; }
 
 private:
   SPI_HandleTypeDef *hspi_;
@@ -74,6 +87,8 @@ private:
   }
   uint8_t firstReply_ = 0xFF;
   int attempts_ = 0;
+  uint8_t cmd8R1_ = 0xFF;
+  uint8_t r7_[4] = {};
 };
 
 #endif /* SD_CARD_HPP */
