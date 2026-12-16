@@ -76,15 +76,15 @@ void app_setup(void) {
   if (imuOk) {
     imu.calibrateGyro();
   }
-  sdReady = sd.initialise();
 
-  if (sdReady) {
-    blockOk = sd.readBlock(0, sdBlock);
+  sdIdle = sd.goIdle();      // CMD0:   enter SPI mode, idle
+  sdV2 = sd.checkVoltage();  // CMD8:   version / voltage
+  sdReady = sd.initialise(); // ACMD41: finish initialising
+  sdOcrOk = sd.readOcr();    // CMD58:  confirm ready + high capacity
+  if (sdReady && sdOcrOk) {
+    blockOk =
+        sd.readBlock(0, sdBlock); // CMD17: only once all of the above passed
   }
-
-  sdIdle = sd.goIdle();
-  sdV2 = sd.checkVoltage();
-  sdOcrOk = sd.readOcr();
 }
 
 void app_loop(void) {
@@ -129,14 +129,15 @@ void app_loop(void) {
           (char *)txBuf + len, sizeof(txBuf) - len,
           "sd: 0x%02X tries: %d v2: %d rdy: %d a41: 0x%02X "
           "n: %d c58: 0x%02X ocr: %02X %02X %02X %02X hc: %d blk: %d r1: "
-          "0x%02X tok: 0x%02X sig: %02X %02X type: %02X\r\n",
+          "0x%02X tok: 0x%02X sig: %02X %02X type: %02X sdOcrOk: %d\r\n",
           (unsigned)sdIdle, sd.attempts(), sdV2, sdReady,
           (unsigned)sd.acmd41R1(), sd.acmd41Tries(), (unsigned)sd.cmd58R1(),
           (unsigned)sd.ocr(0), (unsigned)sd.ocr(1), (unsigned)sd.ocr(2),
-          (unsigned)sd.ocr(3), sd.highCapacity(), blockOk, sd.readR1(),
-          sd.readToken(), (unsigned)sdBlock[510], (unsigned)sdBlock[511],
-          (unsigned)sdBlock[450]);
-      txStatus = CDC_Transmit_FS(txBuf, len);
+          (unsigned)sd.ocr(3), sd.highCapacity(), blockOk,
+          (unsigned)sd.readR1(), (unsigned)sd.readToken(),
+          (unsigned)sdBlock[510], (unsigned)sdBlock[511],
+          (unsigned)sdBlock[450], sdOcrOk);
     }
+    txStatus = CDC_Transmit_FS(txBuf, len);
   }
 }
