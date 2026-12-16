@@ -40,16 +40,13 @@ static PeriodicTimer fadeTimer(10);
 static PeriodicTimer servoTimer(20); // 50Hz update rate for servo
 
 static SdCard sd(&hspi2, SD_CS_GPIO_Port, SD_CS_Pin);
-static uint8_t sdIdle = 0;
 
 static Servo servo1(&htim2, TIM_CHANNEL_2, kServoMinUs, kServoMaxUs);
 
 static MPU6050 imu(&hi2c1, kMpuAddr);
 
 static bool imuOk = false;
-static bool sdV2 = false;
 static bool sdReady = false;
-static bool sdOcrOk = false;
 static uint8_t sdBlock[512];
 static bool blockOk = false;
 
@@ -77,13 +74,9 @@ void app_setup(void) {
     imu.calibrateGyro();
   }
 
-  sdIdle = sd.goIdle();      // CMD0:   enter SPI mode, idle
-  sdV2 = sd.checkVoltage();  // CMD8:   version / voltage
-  sdReady = sd.initialise(); // ACMD41: finish initialising
-  sdOcrOk = sd.readOcr();    // CMD58:  confirm ready + high capacity
-  if (sdReady && sdOcrOk) {
-    blockOk =
-        sd.readBlock(0, sdBlock); // CMD17: only once all of the above passed
+  sdReady = sd.begin();
+  if (sdReady) {
+    blockOk = sd.readBlock(0, sdBlock);
   }
 }
 
@@ -125,18 +118,17 @@ void app_loop(void) {
                       "tick: %lu ok: %d rec: %lu\r\n", now, readOk, recoveries);
 
     if (len > 0 && len < (int)sizeof(txBuf)) {
-      len += std::snprintf(
-          (char *)txBuf + len, sizeof(txBuf) - len,
-          "sd: 0x%02X tries: %d v2: %d rdy: %d a41: 0x%02X "
-          "n: %d c58: 0x%02X ocr: %02X %02X %02X %02X hc: %d blk: %d r1: "
-          "0x%02X tok: 0x%02X sig: %02X %02X type: %02X sdOcrOk: %d\r\n",
-          (unsigned)sdIdle, sd.attempts(), sdV2, sdReady,
-          (unsigned)sd.acmd41R1(), sd.acmd41Tries(), (unsigned)sd.cmd58R1(),
-          (unsigned)sd.ocr(0), (unsigned)sd.ocr(1), (unsigned)sd.ocr(2),
-          (unsigned)sd.ocr(3), sd.highCapacity(), blockOk,
-          (unsigned)sd.readR1(), (unsigned)sd.readToken(),
-          (unsigned)sdBlock[510], (unsigned)sdBlock[511],
-          (unsigned)sdBlock[450], sdOcrOk);
+      len += std::snprintf((char *)txBuf + len, sizeof(txBuf) - len,
+                           "sd: %d a41: 0x%02X tries: %d c58: 0x%02X "
+                           "ocr: %02X %02X %02X %02X hc: %d blk: %d r1: "
+                           "0x%02X tok: 0x%02X sig: %02X %02X type: %02X\r\n",
+                           sdReady, (unsigned)sd.acmd41R1(), sd.acmd41Tries(),
+                           (unsigned)sd.cmd58R1(), (unsigned)sd.ocr(0),
+                           (unsigned)sd.ocr(1), (unsigned)sd.ocr(2),
+                           (unsigned)sd.ocr(3), sd.highCapacity(), blockOk,
+                           (unsigned)sd.readR1(), (unsigned)sd.readToken(),
+                           (unsigned)sdBlock[510], (unsigned)sdBlock[511],
+                           (unsigned)sdBlock[450]);
     }
     txStatus = CDC_Transmit_FS(txBuf, len);
   }
