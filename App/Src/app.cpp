@@ -50,19 +50,6 @@ static MPU6050 imu(&hi2c1, kMpuAddr);
 
 static bool imuOk = false;
 static bool sdReady = false;
-static uint8_t sdBlock[512];
-static bool blockOk = false;
-
-static uint32_t blockSum = 0;
-static uint32_t readUs = 0;
-static uint32_t partStart = 0;
-
-constexpr uint32_t kTestBlock = 1000; // inside the gap (1 .. partStart - 1)
-static uint8_t testOut[512];
-static uint8_t testIn[512];
-static bool writeOk = false;
-static bool matchOk = false;
-static uint32_t writeUs = 0;
 
 int sd_bridge_init(void) {
   sdReady = sd.begin();
@@ -90,10 +77,6 @@ int sd_bridge_write(const uint8_t *buf, uint32_t sector, uint32_t count) {
 }
 
 static FRESULT mountRes = FR_NOT_READY;
-static FRESULT openRes = FR_NOT_READY;
-static FRESULT writeRes = FR_NOT_READY;
-static FRESULT closeRes = FR_NOT_READY;
-static UINT bytesWritten = 0;
 
 void app_setup(void) {
   cycleCounterInit();
@@ -120,43 +103,7 @@ void app_setup(void) {
     imu.calibrateGyro();
   }
 
-  sdReady = sd.begin();
-  if (sdReady) {
-    const uint32_t t0 = DWT->CYCCNT;
-    blockOk = sd.readBlock(0, sdBlock);
-    readUs = (DWT->CYCCNT - t0) / (SystemCoreClock / 1000000);
-
-    for (int i = 0; i < 512; ++i) {
-      blockSum += sdBlock[i];
-    }
-    partStart = sdBlock[454] | (sdBlock[455] << 8) | (sdBlock[456] << 16) |
-                (static_cast<uint32_t>(sdBlock[457]) << 24);
-
-    if (blockOk && kTestBlock > 0 && kTestBlock < partStart) {
-      for (int i = 0; i < 512; ++i) {
-        testOut[i] = static_cast<uint8_t>(i * 7 + 3);
-      }
-
-      const uint32_t t1 = DWT->CYCCNT;
-      writeOk = sd.writeBlock(kTestBlock, testOut);
-      writeUs = (DWT->CYCCNT - t1) / (SystemCoreClock / 1000000);
-
-      if (writeOk && sd.readBlock(kTestBlock, testIn)) {
-        matchOk = (std::memcmp(testOut, testIn, 512) == 0);
-      }
-    }
-  }
-
   mountRes = f_mount(&USERFatFS, USERPath, 1);
-
-  if (mountRes == FR_OK) {
-    openRes = f_open(&USERFile, "HELLO.TXT", FA_CREATE_ALWAYS | FA_WRITE);
-    if (openRes == FR_OK) {
-      const char msg[] = "Hello from the Black Pill!\r\n";
-      writeRes = f_write(&USERFile, msg, sizeof(msg) - 1, &bytesWritten);
-      closeRes = f_close(&USERFile);
-    }
-  }
 }
 
 void app_loop(void) {
@@ -192,28 +139,16 @@ void app_loop(void) {
       }
     }
 
+
     int len =
         std::snprintf((char *)txBuf, sizeof(txBuf),
                       "tick: %lu ok: %d rec: %lu\r\n", now, readOk, recoveries);
 
     if (len > 0 && len < (int)sizeof(txBuf)) {
-      len += std::snprintf(
-          (char *)txBuf + len, sizeof(txBuf) - len,
-          "sd: %d a41: 0x%02X tries: %d c58: 0x%02X "
-          "ocr: %02X %02X %02X %02X hc: %d blk: %d r1: "
-          "0x%02X tok: 0x%02X sig: %02X %02X type: %02X us: "
-          "%lu sum: %lu br: %lu part: %lu  wr: %d resp: 0x%02X wus: %lu match: "
-          "%d fm: %d op: %d wr: %d cl: %d n: %u\r\n",
-          sdReady, (unsigned)sd.acmd41R1(), sd.acmd41Tries(),
-          (unsigned)sd.cmd58R1(), (unsigned)sd.ocr(0), (unsigned)sd.ocr(1),
-          (unsigned)sd.ocr(2), (unsigned)sd.ocr(3), sd.highCapacity(), blockOk,
-          (unsigned)sd.readR1(), (unsigned)sd.readToken(),
-          (unsigned)sdBlock[510], (unsigned)sdBlock[511],
-          (unsigned)sdBlock[450], readUs, blockSum,
-          (unsigned long)((hspi2.Instance->CR1 >> 3) & 7), partStart, writeOk,
-          sd.writeResp(), writeUs, matchOk, int(mountRes), (int)openRes,
-          (int)writeRes, (int)closeRes, (unsigned)bytesWritten);
+      len += std::snprintf((char *)txBuf + len, sizeof(txBuf) - len,
+                           "sd: %d fm: %d\r\n", sdReady, int(mountRes));
     }
+    if (len > (int)sizeof(txBuf) - 1) { len = sizeof(txBuf) - 1; }
     txStatus = CDC_Transmit_FS(txBuf, len);
   }
 }
