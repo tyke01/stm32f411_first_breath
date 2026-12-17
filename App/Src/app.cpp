@@ -1,10 +1,12 @@
 #include "app.h"
 #include "bouncer.hpp"
 #include "cycle_counter.hpp"
+#include "fatfs.h"
 #include "i2c_recovery.hpp"
 #include "main.h"
 #include "mpu6050.hpp"
 #include "periodic_timer.hpp"
+#include "sd_bridge.h"
 #include "sd_card.hpp"
 #include "servo.hpp"
 #include "usbd_cdc_if.h"
@@ -62,6 +64,37 @@ static bool writeOk = false;
 static bool matchOk = false;
 static uint32_t writeUs = 0;
 
+int sd_bridge_init(void) {
+  sdReady = sd.begin();
+  return sdReady ? 1 : 0;
+}
+
+int sd_bridge_ready(void) { return sdReady ? 1 : 0; }
+
+int sd_bridge_read(uint8_t *buf, uint32_t sector, uint32_t count) {
+  for (uint32_t i = 0; i < count; ++i) {
+    if (!sd.readBlock(sector + i, buf + i * 512)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+int sd_bridge_write(const uint8_t *buf, uint32_t sector, uint32_t count) {
+  for (uint32_t i = 0; i < count; ++i) {
+    if (!sd.writeBlock(sector + i, buf + i * 512)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static FRESULT mountRes = FR_NOT_READY;
+static FRESULT openRes = FR_NOT_READY;
+static FRESULT writeRes = FR_NOT_READY;
+static FRESULT closeRes = FR_NOT_READY;
+static UINT bytesWritten = 0;
+
 void app_setup(void) {
   cycleCounterInit();
   // Initialization code here
@@ -113,6 +146,17 @@ void app_setup(void) {
       }
     }
   }
+
+  mountRes = f_mount(&USERFatFS, USERPath, 1);
+
+  if (mountRes == FR_OK) {
+    openRes = f_open(&USERFile, "HELLO.TXT", FA_CREATE_ALWAYS | FA_WRITE);
+    if (openRes == FR_OK) {
+      const char msg[] = "Hello from the Black Pill!\r\n";
+      writeRes = f_write(&USERFile, msg, sizeof(msg) - 1, &bytesWritten);
+      closeRes = f_close(&USERFile);
+    }
+  }
 }
 
 void app_loop(void) {
@@ -159,7 +203,7 @@ void app_loop(void) {
           "ocr: %02X %02X %02X %02X hc: %d blk: %d r1: "
           "0x%02X tok: 0x%02X sig: %02X %02X type: %02X us: "
           "%lu sum: %lu br: %lu part: %lu  wr: %d resp: 0x%02X wus: %lu match: "
-          "%d\r\n",
+          "%d fm: %d op: %d wr: %d cl: %d n: %u\r\n",
           sdReady, (unsigned)sd.acmd41R1(), sd.acmd41Tries(),
           (unsigned)sd.cmd58R1(), (unsigned)sd.ocr(0), (unsigned)sd.ocr(1),
           (unsigned)sd.ocr(2), (unsigned)sd.ocr(3), sd.highCapacity(), blockOk,
@@ -167,7 +211,8 @@ void app_loop(void) {
           (unsigned)sdBlock[510], (unsigned)sdBlock[511],
           (unsigned)sdBlock[450], readUs, blockSum,
           (unsigned long)((hspi2.Instance->CR1 >> 3) & 7), partStart, writeOk,
-          sd.writeResp(), writeUs, matchOk);
+          sd.writeResp(), writeUs, matchOk, int(mountRes), (int)openRes,
+          (int)writeRes, (int)closeRes, (unsigned)bytesWritten);
     }
     txStatus = CDC_Transmit_FS(txBuf, len);
   }
