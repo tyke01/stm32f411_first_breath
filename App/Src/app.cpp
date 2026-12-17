@@ -1,5 +1,6 @@
 #include "app.h"
 #include "bouncer.hpp"
+#include "cycle_counter.hpp"
 #include "i2c_recovery.hpp"
 #include "main.h"
 #include "mpu6050.hpp"
@@ -50,7 +51,19 @@ static bool sdReady = false;
 static uint8_t sdBlock[512];
 static bool blockOk = false;
 
+static uint32_t blockSum = 0;
+static uint32_t readUs = 0;
+static uint32_t partStart = 0;
+
+constexpr uint32_t kTestBlock = 1000; // inside the gap (1 .. partStart - 1)
+static uint8_t testOut[512];
+static uint8_t testIn[512];
+static bool writeOk = false;
+static bool matchOk = false;
+static uint32_t writeUs = 0;
+
 void app_setup(void) {
+  cycleCounterInit();
   // Initialization code here
   blinkTimer.reset(HAL_GetTick());
   printTimer.reset(HAL_GetTick());
@@ -76,7 +89,29 @@ void app_setup(void) {
 
   sdReady = sd.begin();
   if (sdReady) {
+    const uint32_t t0 = DWT->CYCCNT;
     blockOk = sd.readBlock(0, sdBlock);
+    readUs = (DWT->CYCCNT - t0) / (SystemCoreClock / 1000000);
+
+    for (int i = 0; i < 512; ++i) {
+      blockSum += sdBlock[i];
+    }
+    partStart = sdBlock[454] | (sdBlock[455] << 8) | (sdBlock[456] << 16) |
+                (static_cast<uint32_t>(sdBlock[457]) << 24);
+
+    if (blockOk && kTestBlock > 0 && kTestBlock < partStart) {
+      for (int i = 0; i < 512; ++i) {
+        testOut[i] = static_cast<uint8_t>(i * 7 + 3);
+      }
+
+      const uint32_t t1 = DWT->CYCCNT;
+      writeOk = sd.writeBlock(kTestBlock, testOut);
+      writeUs = (DWT->CYCCNT - t1) / (SystemCoreClock / 1000000);
+
+      if (writeOk && sd.readBlock(kTestBlock, testIn)) {
+        matchOk = (std::memcmp(testOut, testIn, 512) == 0);
+      }
+    }
   }
 }
 
@@ -118,17 +153,21 @@ void app_loop(void) {
                       "tick: %lu ok: %d rec: %lu\r\n", now, readOk, recoveries);
 
     if (len > 0 && len < (int)sizeof(txBuf)) {
-      len += std::snprintf((char *)txBuf + len, sizeof(txBuf) - len,
-                           "sd: %d a41: 0x%02X tries: %d c58: 0x%02X "
-                           "ocr: %02X %02X %02X %02X hc: %d blk: %d r1: "
-                           "0x%02X tok: 0x%02X sig: %02X %02X type: %02X\r\n",
-                           sdReady, (unsigned)sd.acmd41R1(), sd.acmd41Tries(),
-                           (unsigned)sd.cmd58R1(), (unsigned)sd.ocr(0),
-                           (unsigned)sd.ocr(1), (unsigned)sd.ocr(2),
-                           (unsigned)sd.ocr(3), sd.highCapacity(), blockOk,
-                           (unsigned)sd.readR1(), (unsigned)sd.readToken(),
-                           (unsigned)sdBlock[510], (unsigned)sdBlock[511],
-                           (unsigned)sdBlock[450]);
+      len += std::snprintf(
+          (char *)txBuf + len, sizeof(txBuf) - len,
+          "sd: %d a41: 0x%02X tries: %d c58: 0x%02X "
+          "ocr: %02X %02X %02X %02X hc: %d blk: %d r1: "
+          "0x%02X tok: 0x%02X sig: %02X %02X type: %02X us: "
+          "%lu sum: %lu br: %lu part: %lu  wr: %d resp: 0x%02X wus: %lu match: "
+          "%d\r\n",
+          sdReady, (unsigned)sd.acmd41R1(), sd.acmd41Tries(),
+          (unsigned)sd.cmd58R1(), (unsigned)sd.ocr(0), (unsigned)sd.ocr(1),
+          (unsigned)sd.ocr(2), (unsigned)sd.ocr(3), sd.highCapacity(), blockOk,
+          (unsigned)sd.readR1(), (unsigned)sd.readToken(),
+          (unsigned)sdBlock[510], (unsigned)sdBlock[511],
+          (unsigned)sdBlock[450], readUs, blockSum,
+          (unsigned long)((hspi2.Instance->CR1 >> 3) & 7), partStart, writeOk,
+          sd.writeResp(), writeUs, matchOk);
     }
     txStatus = CDC_Transmit_FS(txBuf, len);
   }

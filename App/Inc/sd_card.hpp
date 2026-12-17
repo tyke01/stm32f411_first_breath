@@ -3,6 +3,7 @@
 
 #include "main.h"
 #include <cstdint>
+#include <cstring>
 
 class SdCard {
 public:
@@ -30,6 +31,7 @@ public:
       return false;
     }
 
+    // 1. Wait for the data token (unchanged)
     const uint32_t start = HAL_GetTick();
     do {
       readToken_ = transfer(0xFF);
@@ -44,18 +46,28 @@ public:
       return false;
     }
 
-    for (int i = 0; i < 512; ++i) {
-      buf[i] = transfer(0xFF);
+    // 2. Receive all 512 data bytes in ONE call (this replaces the old for
+    // loop)
+    std::memset(buf, 0xFF, 512);
+    if (HAL_SPI_Receive(hspi_, buf, 512, 100) != HAL_OK) {
+      deselect();
+      return false;
     }
-    transfer(0xFF); // CRC byte 1, ignored
-    transfer(0xFF); // CRC byte 2, ignored
+
+    // 3. CRC bytes, ignored (unchanged)
+    transfer(0xFF);
+    transfer(0xFF);
     deselect();
     return true;
   }
+
   uint8_t readR1() const { return readR1_; }
   uint8_t readToken() const { return readToken_; }
 
   bool begin() {
+    if (!setClock(SPI_BAUDRATEPRESCALER_128)) {
+      return false;
+    }
     if (goIdle() != 0x01) {
       return false;
     }
@@ -68,8 +80,49 @@ public:
     if (!readOcr()) {
       return false;
     }
+    if (!setClock(kFastPrescaler)) {
+      return false;
+    }
     return true;
   }
+
+  bool writeBlock(uint32_t block, const uint8_t *buf) {
+    select();
+    writeR1_ = sendCommand(24, block, 0x01);
+    if (writeR1_ != 0x00) {
+      deselect();
+      return false;
+    }
+
+    transfer(0xFF); // gap before the data
+    transfer(0xFE); // data token
+
+    if (HAL_SPI_Transmit(hspi_, const_cast<uint8_t *>(buf), 512, 100) !=
+        HAL_OK) {
+      deselect();
+      return false;
+    }
+    transfer(0xFF); // CRC byte 1
+    transfer(0xFF); // CRC byte 2
+
+    writeResp_ = transfer(0xFF) & 0x1F;
+    if (writeResp_ != 0x05) {
+      deselect();
+      return false;
+    }
+
+    const uint32_t start = HAL_GetTick();
+    while (transfer(0xFF) == 0x00) { // card busy programming
+      if (HAL_GetTick() - start > 500) {
+        deselect();
+        return false;
+      }
+    }
+    deselect();
+    return true;
+  }
+  uint8_t writeR1() const { return writeR1_; }
+  uint8_t writeResp() const { return writeResp_; }
 
 private:
   SPI_HandleTypeDef *hspi_;
@@ -184,6 +237,15 @@ private:
   bool highCapacity_ = false;
   uint8_t readR1_ = 0xFF;
   uint8_t readToken_ = 0xFF;
+  uint8_t writeR1_ = 0xFF;
+  uint8_t writeResp_ = 0xFF;
+
+  bool setClock(uint32_t prescaler) {
+    hspi_->Init.BaudRatePrescaler = prescaler;
+    return HAL_SPI_Init(hspi_) == HAL_OK;
+  }
+  static constexpr uint32_t kFastPrescaler =
+      SPI_BAUDRATEPRESCALER_8; // 48 MHz / 8 = 6 MHz
 };
 
 #endif /* SD_CARD_HPP */
